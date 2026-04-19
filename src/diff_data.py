@@ -20,9 +20,7 @@ def get_files_to_compare() -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
     parser.add_argument(
         "file_one", type=parse_gdf, help="Earlier file in GeoJSON format"
     )
-    parser.add_argument(
-        "file_two", type=parse_gdf, help="Later file in GeoJSON format"
-    )
+    parser.add_argument("file_two", type=parse_gdf, help="Later file in GeoJSON format")
     args = parser.parse_args()
     return (args.file_one, args.file_two)
 
@@ -34,10 +32,12 @@ def print_rows(gdf: gpd.GeoDataFrame):
 
 def compare_files():
     file_one, file_two = get_files_to_compare()
-    file_one = (file_one.rename(columns={
-        "ref:open.toronto.ca:washroom-facilities:asset_id": "asset_id"}).set_index("asset_id"))
-    file_two = (file_two.rename(columns={
-        "ref:open.toronto.ca:washroom-facilities:asset_id": "asset_id"}).set_index("asset_id"))
+    file_one = file_one.rename(
+        columns={"ref:open.toronto.ca:washroom-facilities:asset_id": "asset_id"}
+    ).set_index("asset_id")
+    file_two = file_two.rename(
+        columns={"ref:open.toronto.ca:washroom-facilities:asset_id": "asset_id"}
+    ).set_index("asset_id")
     inter_index = file_one.index.intersection(file_two.index)
     inter_cols = file_one.columns.intersection(file_two.columns)
     comparison_one = file_one.loc[inter_index][inter_cols].sort_index()
