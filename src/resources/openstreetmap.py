@@ -1,12 +1,21 @@
+import os
 import requests
 from datetime import datetime
 
-API_URL = r"http://overpass-api.de/api/interpreter"
+from dotenv import load_dotenv
+
+DEFAULT_OVERPASS_API_URL = r"https://overpass-api.de/api/interpreter"
 CRS = "EPSG:4326"
 
 
 def query_overpass(query: str) -> dict:
-    response = requests.post(API_URL, data=query)
+    # get URL of overpass server to query
+    load_dotenv()
+    overpass_api_url = os.environ.get("OVERPASS_API_URL", DEFAULT_OVERPASS_API_URL)
+
+    # request overpass data
+    response = requests.post(overpass_api_url, data=query)
+    response.raise_for_status()
     data = response.json()
     data["crs"] = {"type": "name", "properties": {"name": CRS}}
     return data

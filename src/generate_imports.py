@@ -5,7 +5,7 @@ from typing import Literal
 
 import geopandas as gpd
 import pandas as pd
-import pandera as pa
+import pandera.geopandas as pa
 
 from resources.openstreetmap import (
     query_overpass,
@@ -235,7 +235,7 @@ def get_pfr_washrooms() -> TODResponse:
 
     pfr_washrooms = request_tod_gdf(
         dataset_name="washroom-facilities",
-        resource_id="6d848f38-45a3-41e8-9783-804385ec5a16",
+        resource_id="8a9905cf-1b5b-49ca-8359-ac7971099b24",
     )
     pfr_washrooms["gdf"] = (
         pfr_washrooms["gdf"]
@@ -260,14 +260,21 @@ def get_pfr_washrooms() -> TODResponse:
         return accessible_lists.apply(lambda x: pd.Series(x).isin(known_values).all())
 
     schema = pa.DataFrameSchema(
-        {
+        name="Toronto Washrooms Source Data Schema",
+        columns={
             # REQUIRED COLUMNS
             "parent_id": pa.Column(str, required=True),
             "asset_id": pa.Column("int32", unique=True, required=True),
             "type": pa.Column(
                 str,
                 required=True,
-                checks=pa.Check.isin(["Washroom Building", "Portable Toilet"]),
+                checks=pa.Check.isin(
+                    [
+                        "Washroom Building",
+                        "Community Centre Washroom",
+                        "Portable Toilet",
+                    ]
+                ),
             ),
             "accessible": pa.Column(
                 str,
@@ -282,10 +289,12 @@ def get_pfr_washrooms() -> TODResponse:
                 checks=pa.Check.isin(
                     [
                         "9 a.m. to 10 p.m.",
+                        "9 a.m. - 10 p.m.",
                         "View centre hours",
                         "View outdoor rink hours",
                         "View outdoor pool hours",
                         "View facility hours",
+                        "Centre Hours",
                         "9 a.m. to 5 p.m.",
                         "9 a.m. to 7:30 p.m.",
                         "View centre hours.",
@@ -295,7 +304,7 @@ def get_pfr_washrooms() -> TODResponse:
                     ]
                 ),
             ),
-            "location_details": pa.Column(str, required=True),
+            "location_details": pa.Column(str, required=True, nullable=True),
             "AssetName": pa.Column(str, required=True),
             "geometry": pa.Column(
                 "geometry",
@@ -317,7 +326,7 @@ def get_pfr_washrooms() -> TODResponse:
             "url": pa.Column(str),
             "address": pa.Column(str, nullable=True),
             "PostedDate": pa.Column("datetime64"),
-        }
+        },
     )
     schema.validate(pfr_washrooms["gdf"], lazy=True)
 
@@ -347,12 +356,13 @@ def get_pfr_facilities() -> TODResponse:
 
     # validate data
     schema = pa.DataFrameSchema(
-        {
+        name="Toronto Facilities Source Data Schema",
+        columns={
             "LOCATIONID": pa.Column(str, required=True, unique=False),
             "TYPE": pa.Column(
                 str, required=True, checks=pa.Check.isin(["Park", "Community Centre"])
             ),
-        }
+        },
     )
     schema.validate(pfr_facilities["gdf"])
 
@@ -429,11 +439,19 @@ def get_wheelchair_description(accessible: str):
 def get_opening_hours(row):
     hours = row["hours"]
     parent_type = row["parent_type"]
-    if hours == "9 a.m. to 10 p.m." and parent_type == "Park":
+    if (
+        hours == "9 a.m. to 10 p.m." or hours == "9 a.m. - 10 p.m."
+    ) and parent_type == "Park":
         return "May-Oct 09:00-22:00"
-    elif hours == "9 a.m. to 10 p.m." and parent_type == "Community Centre":
+    elif (
+        hours == (hours == "9 a.m. to 10 p.m." or hours == "9 a.m. - 10 p.m.")
+        and parent_type == "Community Centre"
+    ):
         return "09:00-22:00"
-    elif hours == "9 a.m. to 10 p.m." and parent_type == "Community Centre|Park":
+    elif (
+        hours == (hours == "9 a.m. to 10 p.m." or hours == "9 a.m. - 10 p.m.")
+        and parent_type == "Community Centre|Park"
+    ):
         return pd.NA
     # Riverdale Farm:
     elif hours == "9 a.m. to 5 p.m.":
@@ -450,14 +468,15 @@ def get_opening_hours(row):
 
 def get_note(row):
     prompts = []
-    if row["hours"] == "9 a.m. to 10 p.m." and row["parent_type"] == "Park":
+    if (
+        row["hours"] == "9 a.m. to 10 p.m." or row["hours"] == "9 a.m. - 10 p.m."
+    ) and row["parent_type"] == "Park":
         prompts.append(
             "Is this washroom open in the winter? opening_hours if yes are likely May-Oct 09:00-22:00; Nov-Apr 09:00-20:00, if no likely May-Oct 09:00-22:00; Nov-Apr off"
         )
     if (
-        row["hours"] == "9 a.m. to 10 p.m."
-        and row["parent_type"] == "Community Centre|Park"
-    ):
+        row["hours"] == "9 a.m. to 10 p.m." or row["hours"] == "9 a.m. - 10 p.m."
+    ) and row["parent_type"] == "Community Centre|Park":
         prompts.append("opening_hours")
     prompt_string = "; ".join(prompts)
     if len(prompt_string) > 0:
@@ -472,9 +491,10 @@ def get_pfr_washrooms_osm_open(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     original_cols = gdf.columns.drop("geometry")
 
     # filter city data and confirm that (a) filtered data does not contain Reason or Comments columns and (b) that the input data contains an appropriate "parent_type" column
-    gdf_filtered = gdf[(gdf["type"] == "Washroom Building") & (gdf["Status"] == "1")]
+    gdf_filtered = gdf[(gdf["type"] != "Portable Toilet") & (gdf["Status"] == "1")]
     schema = pa.DataFrameSchema(
-        {
+        name="Toronto Washrooms Transform Logic Schema",
+        columns={
             "Reason": pa.Column(
                 str,
                 nullable=True,
@@ -493,7 +513,7 @@ def get_pfr_washrooms_osm_open(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
                     ["Park", "Community Centre", "Community Centre|Park"]
                 ),
             ),
-        }
+        },
     )
     schema.validate(gdf_filtered, lazy=True)
 
@@ -553,7 +573,8 @@ def get_pfr_washrooms_osm_open(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
     # ensure variable length tag values do not exceed 255 char limit
     output_schema = pa.DataFrameSchema(
-        {
+        name="Toronto Washrooms Transformed to OSM Output Schema",
+        columns={
             "wheelchair:description": pa.Column(
                 str,
                 nullable=True,
@@ -569,7 +590,7 @@ def get_pfr_washrooms_osm_open(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
                 nullable=True,
                 checks=pa.Check.str_length(max_value=255),
             ),
-        }
+        },
     )
     output_schema.validate(gdf_normalized)
 
@@ -592,9 +613,10 @@ def get_pfr_washrooms_osm_closed_or_alert(
     original_cols = gdf.columns.drop("geometry")
 
     # filter city data and confirm that the input data contains an appropriate "parent_type" column
-    gdf_filtered = gdf[(gdf["type"] == "Washroom Building") & (gdf["Status"] == status)]
+    gdf_filtered = gdf[(gdf["type"] != "Portable Toilet") & (gdf["Status"] == status)]
     schema = pa.DataFrameSchema(
-        {
+        name="Toronto Washrooms Closed or Alert Logic Schema",
+        columns={
             "parent_type": pa.Column(
                 str,
                 required=True,
@@ -603,7 +625,7 @@ def get_pfr_washrooms_osm_closed_or_alert(
                     ["Park", "Community Centre", "Community Centre|Park"]
                 ),
             ),
-        }
+        },
     )
     schema.validate(gdf_filtered, lazy=True)
 
@@ -668,7 +690,8 @@ def get_pfr_washrooms_osm_closed_or_alert(
 
     # ensure variable length tag values do not exceed 255 char limit
     output_schema = pa.DataFrameSchema(
-        {
+        name="Toronto Washrooms Closed or Alert Output Schema",
+        columns={
             "wheelchair:description": pa.Column(
                 str,
                 nullable=True,
@@ -684,7 +707,7 @@ def get_pfr_washrooms_osm_closed_or_alert(
                 nullable=True,
                 checks=pa.Check.str_length(max_value=255),
             ),
-        }
+        },
     )
     output_schema.validate(gdf_normalized)
 
