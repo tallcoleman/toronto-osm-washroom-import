@@ -5,7 +5,7 @@ from typing import Literal
 
 import geopandas as gpd
 import pandas as pd
-import pandera as pa
+import pandera.geopandas as pa
 
 from resources.openstreetmap import (
     query_overpass,
@@ -235,7 +235,7 @@ def get_pfr_washrooms() -> TODResponse:
 
     pfr_washrooms = request_tod_gdf(
         dataset_name="washroom-facilities",
-        resource_id="6d848f38-45a3-41e8-9783-804385ec5a16",
+        resource_id="8a9905cf-1b5b-49ca-8359-ac7971099b24",
     )
     pfr_washrooms["gdf"] = (
         pfr_washrooms["gdf"]
